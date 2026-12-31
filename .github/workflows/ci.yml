@@ -18,3 +18,5 @@ jobs:
         run: pip install -r requirements.txt
       - name: Syntax check
         run: python -m compileall -q energy_bot run.py
+      - name: Tests
+        run: python -m unittest discover -t . tests

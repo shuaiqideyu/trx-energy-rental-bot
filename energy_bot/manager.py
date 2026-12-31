@@ -26,13 +26,14 @@ from telegram.ext import (
 
 from . import handlers
 from .store import AuthStore
-from .trxfee import TrxFeeClient
+from .upstream import make_client
 
 logger = logging.getLogger(__name__)
 
 DATA_DIR = Path(__file__).resolve().parent.parent
 
-_CALLBACK_PATTERN = r"^(send:|cancel$|clone_confirm$|clone_cancel$)"
+_SEND_PATTERN = r"^(send:|cancel$)"
+_CLONE_PATTERN = r"^(clone_confirm$|clone_cancel$)"
 
 
 def build_app(
@@ -58,14 +59,17 @@ def build_app(
             "author_id": int(admin_id),
             "recharge_addr": recharge_addr,
             "base_url": base_url,
-            "client": TrxFeeClient(api_key, api_secret, base_url),
+            "client": make_client(api_key, api_secret, base_url),
             "auth_store": auth_store,
+            "handled": set(),
             "is_main": is_main,
             "manager": manager,
         }
     )
     app.add_handler(CommandHandler("start", handlers.cmd_start))
-    app.add_handler(CallbackQueryHandler(handlers.on_callback, pattern=_CALLBACK_PATTERN))
+    # 下单可能要等能量到账，block=False 让其他消息和按钮照常处理。
+    app.add_handler(CallbackQueryHandler(handlers.on_callback, pattern=_SEND_PATTERN, block=False))
+    app.add_handler(CallbackQueryHandler(handlers.on_callback, pattern=_CLONE_PATTERN))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handlers.on_text))
     return app
 
