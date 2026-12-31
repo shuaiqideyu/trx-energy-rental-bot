@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
+from .upstream import is_tronergy
+
 load_dotenv()
 
 
@@ -28,11 +30,12 @@ def _require(name: str) -> str:
 
 
 def load_config() -> Config:
+    base_url = os.getenv("TRXFEE_BASE_URL", "https://trxfee.io/v1").strip().rstrip("/")
     return Config(
         bot_token=_require("BOT_TOKEN"),
         author_id=int(_require("AUTHOR_ID")),
         api_key=_require("TRXFEE_API_KEY"),
-        api_secret=_require("TRXFEE_API_SECRET"),
-        base_url=os.getenv("TRXFEE_BASE_URL", "https://trxfee.io/v1").strip().rstrip("/"),
+        api_secret="" if is_tronergy(base_url) else _require("TRXFEE_API_SECRET"),
+        base_url=base_url,
         recharge_addr=os.getenv("RECHARGE_ADDR", "").strip(),
     )

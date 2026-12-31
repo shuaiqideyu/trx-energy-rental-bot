@@ -118,6 +118,22 @@ Telegram 用户（作者 / 已授权）
 | 主要改动点 | [`energy_bot/trxfee.py`](energy_bot/trxfee.py)（请求/签名/字段映射） |
 | 配置项 | `TRXFEE_BASE_URL` / `TRXFEE_API_KEY` / `TRXFEE_API_SECRET`（变量名沿用历史，换源后可继续复用或自行改名） |
 
+### 内置的第二个上游：Tronergy
+
+不改代码，只改 `.env` 即可切换：
+
+```env
+TRXFEE_BASE_URL=https://apiv2.tronergy.io/api
+TRXFEE_API_KEY=Tronergy 的 API 密钥
+TRXFEE_API_SECRET=
+RECHARGE_ADDR=T 你在 Tronergy 控制台看到的充值地址
+```
+
+- 密钥在 [dash.tronergy.io](https://dash.tronergy.io) 创建；没有 SECRET，也不用加 IP 白名单。克隆 bot 时，第 3 步随便填一个字符即可。
+- 能量固定 1 小时。机器人等能量真正到账后才回复成功；结果不明时会提示「请勿重复下单」并给出订单号。
+- 地址未激活时会自动激活，并按平台价格另外收费。价格会在一天内变化，见 [价格接口](https://apiv2.tronergy.io/api/relayer_tron/public/rate?energy=65000)。
+- 余额是预付款，不能提现，请按需充值。实现见 [`energy_bot/tronergy_client.py`](energy_bot/tronergy_client.py)。
+
 更换建议：保持 `create_order` / `api_info` 等调用面大致稳定，handlers 几乎不用动；若新平台字段或鉴权方式不同，只在客户端层做适配即可。
 
 ---

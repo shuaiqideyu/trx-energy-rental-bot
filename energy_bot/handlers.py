@@ -13,10 +13,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import html
 import logging
 import re
-import time
 from typing import Any
 
 from telegram import Bot, Update
@@ -24,7 +24,8 @@ from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 
 from . import keyboards as kb
-from .trxfee import TrxFeeClient, TrxFeeError
+from .trxfee import OrderUnknownError, TrxFeeClient, TrxFeeError
+from .upstream import make_client
 
 logger = logging.getLogger(__name__)
 
@@ -238,7 +239,7 @@ async def _handle_clone_flow(update, context, text: str) -> None:
         # 校验 API（顺带确认 IP 白名单）
         balance_line = ""
         try:
-            info = await TrxFeeClient(data["api_key"], data["api_secret"], base_url).api_info()
+            info = await make_client(data["api_key"], data["api_secret"], base_url).api_info()
             balance_line = f"\nAPI 余额：<code>{_e(info.get('data', {}).get('balance'))}</code> TRX"
         except TrxFeeError as exc:
             await msg.reply_html(
@@ -413,6 +414,12 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 # ---------------- 回调：确认 / 取消 ----------------
+def _order_number(bot_id: int, message: Any) -> str:
+    """外部订单号来自确认消息本身：同一条消息无论点几次都相同，新的确认消息得到新号。"""
+    source = f"{bot_id}:{message.chat.id}:{message.message_id}"
+    return "EB" + hashlib.sha256(source.encode()).hexdigest()[:18].upper()
+
+
 async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
@@ -436,6 +443,13 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     if not _is_allowed(context, user):
         return
 
+    # 一条确认消息只处理第一次点击；检查和登记之间没有 await，同时到达的点击也只有一个能通过。
+    number = _order_number(context.bot.id, query.message)
+    handled = context.bot_data["handled"]
+    if number in handled:
+        return
+    handled.add(number)
+
     if data == "cancel":
         await query.edit_message_text("✖️ 已取消。")
         return
@@ -450,7 +464,6 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
 
     energy = _energy_for_count(count)
-    out_trade_no = f"EB{int(time.time())}"
     await query.edit_message_text(
         f"⏳ 正在给 <code>{_e(address)}</code> 发送 {count} 笔（{energy} 能量）…",
         parse_mode=ParseMode.HTML,
@@ -461,9 +474,15 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
             energy_amount=energy,
             receive_address=address,
             period=ORDER_PERIOD,
-            out_trade_no=out_trade_no,
+            out_trade_no=number,
             auto_activation=True,
         )
+    except OrderUnknownError as exc:
+        await query.edit_message_text(
+            f"⚠️ <b>结果未知，请先核对</b>\n地址：<code>{_e(address)}</code>\n{_e(exc)}",
+            parse_mode=ParseMode.HTML,
+        )
+        return
     except TrxFeeError as exc:
         await query.edit_message_text(
             f"❌ <b>发送失败</b>\n地址：<code>{_e(address)}</code>\n原因：{_e(exc)}",
